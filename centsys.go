@@ -17,9 +17,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -34,7 +32,6 @@ import (
 
 	"github.com/eclipse/paho.golang/packets"
 	"github.com/eclipse/paho.golang/paho"
-	pkcs12 "software.sslmate.com/src/go-pkcs12"
 )
 
 const (
@@ -682,47 +679,6 @@ func centsysCompleteLogin(ctx context.Context, cfg CentsysConfig, code string) e
 	}
 	log.Printf("centsys: logged in, gate %s saved to %s", gate.SerialNumber, cfg.sessionPath())
 	return nil
-}
-
-// centsysPFXToPEM decodes the GetCertificate response (a JSON object with a
-// base64 PKCS#12 blob and its password) into PEM cert and key.
-func centsysPFXToPEM(body []byte) (certPEM, keyPEM []byte, err error) {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(body, &raw); err != nil {
-		return nil, nil, fmt.Errorf("centsys: GetCertificate body: %w", err)
-	}
-	pick := func(names ...string) string {
-		for k, v := range raw {
-			for _, n := range names {
-				if strings.EqualFold(k, n) {
-					var s string
-					_ = json.Unmarshal(v, &s)
-					return s
-				}
-			}
-		}
-		return ""
-	}
-	pfxB64 := pick("certificatePfxBase64", "pfxBase64")
-	password := pick("certificatePassword", "password")
-	if pfxB64 == "" {
-		return nil, nil, errors.New("centsys: GetCertificate returned no certificate")
-	}
-	pfx, err := base64.StdEncoding.DecodeString(pfxB64)
-	if err != nil {
-		return nil, nil, fmt.Errorf("centsys: certificate base64: %w", err)
-	}
-	key, cert, err := pkcs12.Decode(pfx, password)
-	if err != nil {
-		return nil, nil, fmt.Errorf("centsys: certificate decode: %w", err)
-	}
-	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		return nil, nil, fmt.Errorf("centsys: marshal key: %w", err)
-	}
-	certPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
-	keyPEM = pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
-	return certPEM, keyPEM, nil
 }
 
 // --- Web login UI ---------------------------------------------------------
